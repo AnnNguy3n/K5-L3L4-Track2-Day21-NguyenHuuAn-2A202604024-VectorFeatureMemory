@@ -39,26 +39,42 @@ Với `pg-hnsw` và `ef_search=40` trên Cohere, em xác định đầu gối �
 
 ## Phần B: index và đánh đổi
 
-**B1.** Bảng cấu hình (ít nhất 3, tính cả `pg-hnsw`, có ít nhất 1 Postgres không phải HNSW float32 và 1 Qdrant có nén). Kèm `results/pareto.png`.
+**B1. Đánh đổi giữa recall và QPS trên Cohere**
 
-| engine | `--opt` | build (s) | dung lượng (MB) | RAM (MB) | `--set` rẻ nhất đạt recall ≥ 0,90 | recall | QPS |
+Ở 8 client, em lấy giá trị tham số tìm kiếm nhỏ nhất trong sweep đạt recall@10 ≥ 0,90 và có `errors=0` cho mỗi engine. Cả ba dùng `--opt` mặc định. Số RAM là số đo của container. Dung lượng PostgreSQL tính riêng index, còn Qdrant tính cả collection và thời gian build của Qdrant là thời gian chờ index sẵn sàng sau khi nạp dữ liệu. [sweep.csv, dòng 3, 14, 19](../results/sweep.csv) · [state.json](../results/state.json)
+
+| Engine | `--opt` | Build (s) | Dung lượng (MB) | RAM (MB) | `--set` | Recall@10 | QPS |
 |---|---|---:|---:|---:|---|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `pg-hnsw` | Mặc định | 62,6 | 371,1 | 880,1 | `ef_search=20` | 0,9037 | 3.942,5 |
+| `pg-vchordrq` | Mặc định | 10,4 | 394,4 | 895,2 | `probes=10` | 0,9081 | 2.567,2 |
+| `qd-int8` | Mặc định | 4,0 | 1.614,0 | 999,4 | `ef=32` | 0,9120 | 6.291,0 |
 
-VectorChord so với HNSW (thời gian build và cái giá phải trả): _(điền)_. `halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: _(điền)_
+VectorChord build nhanh gấp khoảng **6,0 lần** HNSW (`62,6 / 10,4`). IVF chia vector vào các cụm rồi mã hoá bằng RaBitQ. HNSW phải dựng các liên kết của đồ thị khi thêm từng điểm. Khi em tăng từ `probes=5` lên `10`, truy vấn xét nhiều cụm hơn, recall tăng từ 0,8241 lên 0,9081 và QPS giảm từ 3.600,6 xuống 2.567,2. Ở các điểm trong bảng, VectorChord thấp hơn HNSW **34,9% QPS** và index lớn hơn **23,3 MB**. Qdrant INT8 có QPS cao nhất trong ba điểm được chọn và p99 là **1,87 ms**. Về mặt cơ chế, `halfvec` có thể tăng QPS nhờ giảm số byte phải đọc cho mỗi vector khi truy vấn bị giới hạn bởi băng thông bộ nhớ. [sweep.csv, dòng 3, 13–14, 19](../results/sweep.csv) · [Cơ chế index](../docs/GUIDE.md#22-ba-họ-index)
 
-**B2.** Ba lần chạy lại cùng một điểm (cấu hình: _(điền)_): QPS _(điền)_, recall _(điền)_. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
+![Đường Pareto recall–QPS trên Cohere ở 8 client](../results/pareto.png)
 
-**B3.** Bảng PaySim (`results/fraud.csv`):
+**B2. Dao động khi lặp lại cùng một điểm**
 
-| index | tham số | recall@k | fill | catch@1% | AUC | p99 (ms) |
-|---|---|---:|---:|---:|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+Em chạy lại `pg-hnsw` với `ef_search=80` ở 8 client. Ba lượt đạt **1.988,4**, **1.978,9** và **1.990,0 QPS**, cùng recall **0,9785**. Khoảng dao động là **11,1 QPS**, khoảng **0,56%** trung vị, và **0 điểm phần trăm** recall ở độ chính xác của CSV. Điểm cùng tham số trong sweep ban đầu chỉ đạt **1.734,5 QPS**, nên khoảng dao động tăng lên **255,5 QPS** nếu tính cả điểm đó. Với chênh lệch QPS cùng cỡ dao động này, em sẽ đo lặp cả hai cấu hình trong cùng điều kiện và kiểm tra xem hai khoảng đo có tách nhau hay không. [sweep.csv, dòng 5 và 8–10](../results/sweep.csv)
 
-- **B3a.** Cấu hình có `fill` < 1, vì sao, có exception không, metric production nào phát hiện: _(điền)_
-- **B3b.** Mức giảm recall so với mức giảm catch@1% ở (i) `ef_search` nhỏ nhất và (ii) m=4, và cơ chế: _(điền)_
-- **B3c.** Exact so với ANN, và lập luận ở quy mô 100 triệu giao dịch: _(điền)_
-- **B3d.** Độ trôi theo tuần và liên hệ với luật độ tươi: _(điền)_
+**B3. Chất lượng phát hiện gian lận trên PaySim**
+
+Bảng dùng mốc exact ở A2. Với HNSW, em lấy trung vị từng chỉ số qua ba lần build. p99 ở đây đo với một client.
+
+| Index | Tham số | Recall@10 | Fill | Catch@1% | AUC | p99 (ms) | Dòng CSV |
+|---|---|---:|---:|---:|---:|---:|---|
+| Exact | `index=none` | 1,0000 | 1,0000 | 89,15% | 0,9796 | 10,109 | [2](../results/fraud.csv) |
+| HNSW | `m=16, ef_search=5` | 0,4810 | 0,5005 | 87,54% | 0,9652 | 0,769 | [4, 13, 22](../results/fraud.csv) |
+| HNSW | `m=16, ef_search=40` | 0,9665 | 1,0000 | 88,49% | 0,9779 | 0,961 | [7, 16, 25](../results/fraud.csv) |
+| HNSW | `m=4, ef_search=5` | 0,4518 | 0,5006 | 86,41% | 0,9611 | 0,844 | [9, 18, 27](../results/fraud.csv) |
+| HNSW | `m=4, ef_search=40` | 0,8641 | 1,0000 | 88,36% | 0,9774 | 0,794 | [12, 21, 30](../results/fraud.csv) |
+| IVFFlat | `lists=265, probes=1` | 0,8749 | 0,9992 | 88,71% | 0,9776 | 1,082 | [31](../results/fraud.csv) |
+| IVFFlat | `lists=265, probes=8` | 1,0000 | 1,0000 | 89,15% | 0,9796 | 1,736 | [34](../results/fraud.csv) |
+
+- **B3a. Kết quả trả thiếu hàng.** Với `ef_search=5`, cả hai cấu hình HNSW trả trung bình khoảng **5/10 hàng**. Danh sách ứng viên quá nhỏ so với `k=10`, nên truy vấn hoàn thành bình thường với ít hàng hơn yêu cầu và không phát sinh exception. IVFFlat với `probes=1` cũng có fill **0,9992** vì chỉ tìm trong một cụm. Khi vận hành, em sẽ theo dõi và cảnh báo khi tỷ lệ truy vấn trả dưới `k` hàng tăng. [fraud.csv, dòng 4, 9, 13, 18, 22, 27, 31](../results/fraud.csv)
+- **B3b. Recall và catch giảm ở mức khác nhau.** So với exact, `m=16, ef_search=5` giảm **51,90 điểm phần trăm recall** và **1,61 điểm phần trăm catch**. Ở `m=4, ef_search=40`, hai mức giảm lần lượt là **13,59** và **0,79 điểm phần trăm**. Giữ `ef_search=40` rồi đổi cấu hình build từ `m=16` sang `m=4`, recall trung vị giảm **10,24 điểm phần trăm**. Khoảng recall qua ba lần build tách nhau (**95,80–97,05%** và **84,43–88,91%**). Catch trung vị giảm **0,13 điểm phần trăm**, với hai khoảng đo chồng nhau (**88,02–89,02%** và **87,69–88,47%**), nên bằng chứng về mức giảm catch còn yếu. Đồ thị thưa hơn có thể bỏ lỡ hàng xóm gần. Điểm gian lận tính tỷ lệ nhãn gian lận với trọng số giảm theo khoảng cách, nên bỏ lỡ các hàng ở xa có thể làm recall giảm nhiều mà điểm gian lận chỉ đổi ít. Em sẽ đặt SLO cho cả recall và catch tại FPR cố định để theo dõi chất lượng truy xuất và hiệu quả phát hiện. [fraud.csv, dòng 2, 4, 7, 12–13, 16, 21–22, 25, 30](../results/fraud.csv) · [Cách tính điểm gian lận](../vlab/bank.py#L225)
+- **B3c. Exact và ANN.** Exact ở A2 đạt p99 **10,109 ms**, trong ngân sách **25 ms**. IVFFlat `probes=8` đưa p99 xuống **1,736 ms** (khoảng **17,2%** p99 của exact), đồng thời giữ recall **1,0000** và catch **89,15%** trên tập đo. Nếu chi phí quét exact tăng tuyến tính theo số dòng, từ khoảng 70.000 lên 100 triệu dòng cho ước lượng `10,109 ms × 100.000.000 / 70.000 ≈ 14,4 s`. Theo giả định đó, em sẽ chọn ANN để giảm số vector phải xét khi quy mô tăng. [fraud.csv, dòng 2 và 34](../results/fraud.csv)
+- **B3d. Độ trôi và độ tươi.** Khi tỷ lệ và kiểu gian lận thay đổi theo tuần, bộ nhớ cũ có thể thiếu hàng xóm mang mẫu mới và làm catch giảm ở cùng ngân sách báo động giả. Catch **89,15%** của exact là số tổng hợp trên tập truy vấn. Ở Phần D, em dùng yêu cầu `insert_lag_p99_s ≤ 2 s` để đánh giá thời gian đưa hồ sơ vừa xác nhận vào bộ nhớ. Khi vận hành, em sẽ theo dõi thêm catch tại FPR cố định theo tuần trên các giao dịch đã có nhãn. [fraud.csv, dòng 2](../results/fraud.csv) · [Đề lab, mục B3 và D](../docs/LAB.md)
 
 ## Phần C: lọc theo chi nhánh và RLS
 
