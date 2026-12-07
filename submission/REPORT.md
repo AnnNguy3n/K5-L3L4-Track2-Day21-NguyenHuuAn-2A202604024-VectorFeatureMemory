@@ -78,23 +78,61 @@ Bảng dùng mốc exact ở A2. Với HNSW, em lấy trung vị từng chỉ s�
 
 ## Phần C: lọc theo chi nhánh và RLS
 
-Bảng Phần C (`results/branch.csv`):
+Mỗi ô kết quả ghi **fill / recall@10 / p99 (ms)**. Hai cột cuối lần lượt ghi kết quả cho chi nhánh 1, 18 và 95. `B-tree` là `btree bitmap + sort`. [branch.csv, dòng 2–22](../results/branch.csv)
 
-| chi nhánh (tỉ lệ) | chế độ | fill | recall | p99 (ms) | `foreign_rows` | `plan` |
-|---|---|---:|---:|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| Chế độ | CN 1 (9,78%) | CN 18 (1,04%) | CN 95 (0,20%) | `foreign_rows` | `plan` |
+|---|---:|---:|---:|---:|---|
+| `post-filter` | 0,392 / 0,3753 / 0,749 | 0,046 / 0,0447 / 0,719 | 1,000 / 1,0000 / 1,173 | 0 / 0 / 0 | HNSW / HNSW / B-tree |
+| `iterative-strict` | 1,000 / 0,9263 / 1,070 | 1,000 / 0,9037 / 8,387 | 1,000 / 1,0000 / 1,055 | 0 / 0 / 0 | HNSW / HNSW / B-tree |
+| `iterative-relaxed` | 1,000 / 0,9293 / 1,906 | 1,000 / 0,9300 / 4,317 | 1,000 / 1,0000 / 0,923 | 0 / 0 / 0 | HNSW / HNSW / B-tree |
+| `exact-btree` | 1,000 / 1,0000 / 7,106 | 1,000 / 1,0000 / 1,532 | 1,000 / 1,0000 / 0,912 | 0 / 0 / 0 | B-tree / B-tree / B-tree |
+| `rls` | 0,392 / 0,3753 / 2,637 | 0,046 / 0,0447 / 3,704 | 1,000 / 1,0000 / 3,171 | 0 / 0 / 0 | HNSW / HNSW / B-tree |
+| `rls-iterative` | 1,000 / 0,9263 / 4,235 | 1,000 / 0,9037 / 9,653 | 1,000 / 1,0000 / 2,446 | 0 / 0 / 0 | HNSW / HNSW / B-tree |
+| `qdrant` | 1,000 / 1,0000 / 4,842 | 1,000 / 1,0000 / 2,204 | 1,000 / 1,0000 / 1,247 | 0 / 0 / 0 | HNSW có lọc / payload exact / payload exact |
 
-- **C1.** Fill kỳ vọng tính tay (`ef_search` × tỉ lệ chi nhánh) so với số đo, và vì sao kiểm thử "0 dòng lạ" chưa đủ: _(điền)_
-- **C2.** Đường planner chọn ở chi nhánh nhỏ nhất, chi phí exact-btree ở chi nhánh 10%, luật chọn đường theo kích thước chi nhánh: _(điền)_
-- **C3.** `iterative-strict` so với `iterative-relaxed`, và vì sao phải sắp xếp lại bên ngoài: _(điền)_
-- **C4.** Kết quả `leak` (`results/leak-*.json`):
+**C1. Fill kỳ vọng và fill thực đo**
 
-| phép thử | số dòng thấy | dòng chi nhánh khác | ý nghĩa |
+Với `ef=40` và `k=10`, em ước lượng số ứng viên qua lọc bằng `40 × share`, rồi chia cho `10` để tính fill. Phép tính giả sử tỷ lệ của chi nhánh trong tập ứng viên HNSW gần với tỷ lệ trong toàn bảng. Ở CN 1, `40 × 0,0978 / 10 = 0,3912`, sát fill **0,392** của cả `post-filter` và `rls`. Ở CN 18, `40 × 0,0104 / 10 = 0,0416`, gần số đo **0,046** của cả hai. Ở CN 95, phép tính cho **0,0080** nếu lọc sau HNSW. Planner thực tế dùng B-tree và cả hai chế độ đạt **1,000**. [branch.csv, dòng 2, 6, 9, 13, 16 và 20](../results/branch.csv)
+
+Ở CN 18, `0,046 × 10 = 0,46` hàng mỗi truy vấn. Mỗi truy vấn có kết quả phải trả ít nhất một hàng, nên trung bình này hàm ý ít nhất khoảng **54%** lượt tra trả rỗng. Giao dịch viên có thể thường xuyên thấy danh sách trống dù chi nhánh có **1.864** hồ sơ. Hai chế độ vẫn ghi `foreign_rows=0`. Em sẽ kiểm đồng thời số dòng sai chi nhánh và độ đầy của kết quả trên dữ liệu đã biết có đủ `k` hàng hợp lệ. [branch.csv, dòng 9, 13 và 15](../results/branch.csv)
+
+**C2. Đường truy vấn theo quy mô chi nhánh**
+
+Ở CN 95, planner chọn `btree bitmap + sort` cho cả `post-filter` và `rls`. PostgreSQL lọc theo `branch_id`, tính khoảng cách L2 trên toàn bộ tập của chi nhánh rồi lấy các hàng gần nhất, nên recall đạt **1,0000**. `exact-btree` có p99 **0,912 ms** ở CN 95, **1,532 ms** ở CN 18 và **7,106 ms** ở CN 1. Ở CN 1, `rls-iterative` đạt p99 **4,235 ms**, trả đủ hàng và có recall **0,9263**. Em sẽ ưu tiên exact ở các quy mô nhỏ đã đo (**358–1.864 hàng**) để giữ recall. Ở quy mô **17.605 hàng** như CN 1, em sẽ dùng HNSW có iterative scan dưới RLS nếu cần giảm p99 và mức recall đo được đáp ứng yêu cầu. Em sẽ đo thêm các quy mô ở giữa trước khi đặt ngưỡng chuyển đường. [branch.csv, dòng 5, 7–8, 12, 15–22](../results/branch.csv)
+
+**C3. Strict và relaxed**
+
+Cả hai chế độ quét tiếp HNSW để bù ứng viên bị loại. `strict_order` giữ thứ tự khoảng cách, còn `relaxed_order` cho phép lệch thứ tự trong quá trình quét. Ở CN 1 và CN 18, cả hai đều trả đủ `k` hàng. Recall của strict và relaxed lần lượt là **0,9263 và 0,9293** ở CN 1, **0,9037 và 0,9300** ở CN 18. Trong lượt này, relaxed có p99 cao hơn ở CN 1 (**1,906 so với 1,070 ms**) và thấp hơn ở CN 18 (**4,317 so với 8,387 ms**). Hai chênh lệch đều dưới hai lần, nên em cần đo lặp trước khi kết luận về tốc độ. Ở CN 95, cả hai dùng B-tree, nên em dựa vào CN 1 và CN 18 để so hai kiểu quét HNSW. [branch.csv, dòng 3–4, 10–11 và 17–18](../results/branch.csv)
+
+Lab gom các hàng từ relaxed vào CTE `MATERIALIZED` rồi sắp xếp ở ngoài bằng `ORDER BY d + 0` để buộc sắp lại theo khoảng cách. Nếu bỏ bước này, hàng hiển thị đầu tiên có thể xa hơn một hàng ở phía sau. Bước sắp xếp chỉ đổi thứ tự các hàng đã lấy được. [Truy vấn relaxed trong lab](../vlab/txstore.py#L144)
+
+**C4. Kiểm tra cô lập chi nhánh và kiểm thử CI**
+
+| Phép thử | Số dòng thấy | Dòng chi nhánh khác | Ý nghĩa |
 |---|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `analyst`, ngữ cảnh trong transaction | 1.864 | 0 | Policy giới hạn kết quả trong chi nhánh được phép. |
+| `analyst`, thiếu ngữ cảnh | 0 | 0 | Policy đóng quyền đọc khi thiếu chi nhánh. |
+| Pool còn ngữ cảnh của request trước | 17.605 | 17.605 | Request sau thấy dữ liệu của chi nhánh trước. |
+| View thuộc superuser | 180.000 | 178.136 | View dùng quyền của owner nên RLS không giới hạn kết quả. |
+| View `security_invoker=true` | 1.864 | 0 | View áp RLS theo quyền của người gọi. |
+| Hàm top-k `SECURITY DEFINER` | 10 | 8 | Quyền của owner làm phạm vi tìm kiếm mở ra toàn bảng. |
+| Hàm top-k `SECURITY INVOKER` | 2 | 0 | Người gọi chỉ thấy hàng trong chi nhánh, và truy vấn này trả thiếu `k`. |
+| Role ETL có `BYPASSRLS` | 180.000 | 178.136 | ETL có quyền đọc toàn bảng, nên cần tách và audit role này. |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
-- **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
+Cả tám phép thử có `pass=true` vì việc có hay không có dòng ngoài chi nhánh khớp kỳ vọng của từng phép thử. Bốn cấu hình chủ đích kiểm tra đường lách đều trả dòng ngoài chi nhánh. [Kết quả leak, phép thử 1–8](../results/leak-20261207-173238.json)
+
+| Đường lách | Cách sửa | Kiểm thử CI em đề xuất |
+|---|---|---|
+| Connection pool | Đặt ngữ cảnh từ danh tính đã xác thực trong phạm vi transaction. | Dùng pool một kết nối. Sau request của A, gửi request thiếu ngữ cảnh rồi gửi request của B. Kiểm request thiếu ngữ cảnh trả rỗng hoặc bị từ chối, còn request B thấy dữ liệu B và không có hàng A. |
+| View | Đặt `security_invoker=true` cho view ứng dụng. | Nạp hàng mẫu ở A và B, truy vấn view dưới role ứng dụng của A rồi so tập ID với các hàng A dự kiến. |
+| Hàm `SECURITY DEFINER` | Dùng `SECURITY INVOKER` cho hàm tra cứu và thu hồi quyền gọi hàm đặc quyền cũ. | Gọi hàm tra cứu bằng role ứng dụng trên dữ liệu mẫu có hàng của cả hai chi nhánh. Kiểm hàm trả ít nhất một hàng và mọi hàng đều thuộc chi nhánh được phép. |
+| Role `BYPASSRLS` | Tách tài khoản ETL khỏi ứng dụng và audit quyền của role đặc quyền. | Kiểm `rolsuper=false` và `rolbypassrls=false` cho role ứng dụng. Kiểm cả quyền thành viên trực tiếp và gián tiếp để xác nhận ứng dụng không thể kế thừa hay chuyển sang role đặc quyền. |
+
+**C5. Đường tìm kiếm và cô lập chi nhánh trên Qdrant**
+
+Cột `plan` của lab suy ra đường tìm kiếm từ số điểm khớp và `full_scan_threshold` quy đổi khoảng **2.560 vector**. CN 18 có **1.864** điểm và CN 95 có **358** điểm, nên được gắn nhãn quét payload exact. CN 1 có **17.605** điểm, nên được gắn nhãn HNSW có lọc, một đường tìm kiếm xấp xỉ với recall đo được **1,0000** trong lượt này. Cách chia đường giống C2 ở chỗ quét chính xác có chi phí thấp khi bộ lọc giữ lại ít điểm, còn tập lớn có thể hưởng lợi từ việc duyệt đồ thị. [branch.csv, dòng 8, 15 và 22](../results/branch.csv) · [Cách lab tính nhãn `plan`](../vlab/txstore.py#L319)
+
+Em sẽ đặt Qdrant sau một API gateway. Gateway xác thực danh tính, lấy `branch_id` từ quyền đã cấp và tự thêm điều kiện này vào `must` của mọi truy vấn. Gateway từ chối request thiếu ngữ cảnh chi nhánh và giữ điều kiện bắt buộc khi ghép với các filter do client gửi. Chỉ gateway có thông tin xác thực và đường mạng vào Qdrant. Cách này thêm một chặng vào luồng truy vấn và đòi hỏi vận hành, giám sát và kiểm thử gateway trên mọi đường truy cập.
 
 ## Phần D: cuộc đua giờ cao điểm
 
