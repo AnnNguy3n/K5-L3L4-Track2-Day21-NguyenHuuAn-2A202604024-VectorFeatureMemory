@@ -8,18 +8,34 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 ## Phần A: ngân sách SLO
 
-**A1.** Bảng chia ngân sách 100 ms:
+**A1. Ngân sách độ trễ cho luồng phê duyệt thẻ**
 
-| Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
+| Bước | Ngân sách ước lượng (ms) | Lý do |
 |---|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ |
-| Tra vector | ≤ 25 (p99) | _(điền)_ |
+| Mạng và gateway | 15 | Nhận yêu cầu, định tuyến và trả phản hồi |
+| Đọc dữ liệu và chuẩn bị feature | 15 | Lấy thông tin có sẵn trước khi duyệt giao dịch |
+| Rule engine | 10 | Kiểm tra hạn mức và các quy tắc nghiệp vụ |
+| Tra vector | 25 | Tìm các giao dịch tương tự để chấm điểm gian lận |
+| Chấm điểm và quyết định | 20 | Chạy mô hình và tổng hợp tín hiệu để duyệt hoặc từ chối |
+| Ghi nhật ký đồng bộ | 5 | Ghi phần nhật ký cần xác nhận trước khi phản hồi |
+| Dự phòng | 10 | Bù dao động mạng và thời gian chờ khi tải tăng |
+| **Tổng** | **100** | |
 
-Vì sao SLO đặt trên p99 chứ không phải trung bình: _(điền)_
+Sau khi dành 75 ms cho các bước còn lại và dự phòng, em đặt SLO cho tra vector là **p99 ≤ 25 ms**, tức khoảng 99% lượt tra phải hoàn thành trong 25 ms. Ở mức 32 client, độ trễ trung bình là 10,78 ms và p99 lên tới 34,06 ms. Nếu chỉ nhìn trung bình, em sẽ bỏ qua các giao dịch chậm đã vượt ngân sách. [ramp.csv, dòng 7](../results/ramp.csv)
 
-**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): _(điền)_. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: _(điền)_
+**A2. Exact search trên PaySim**
 
-**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: _(điền)_. Kiểm `L=X*R` so với `conc`: _(điền)_. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: _(điền)_
+Với một client, truy vấn exact trên PaySim có **p50 = 7,965 ms** và **p99 = 10,109 ms** (`index=none`, `setting=exact`, `uses_index=False`). Ở quy mô khoảng 70.000 dòng của bài lab, em có thể dùng exact vì p99 vẫn nằm trong ngân sách 25 ms. [fraud.csv, dòng 2](../results/fraud.csv) · [Đề Phần A](../docs/LAB.md#5-phần-a-ngân-sách-slo-15-điểm-20-phút)
+
+Giả sử thời gian quét tăng gần tuyến tính theo số dòng, ngưỡng chạm ngân sách là `70.000 × 25 / 10,109 ≈ 173.000 dòng`. Trên quy mô này, exact dự kiến vượt 25 ms, nên em sẽ dùng ANN nếu giữ nguyên phần cứng và ngân sách độ trễ. Đây là ước lượng từ phép đo một client với cùng số chiều vector. [fraud.csv, dòng 2](../results/fraud.csv)
+
+**A3. Đầu gối tải và số replica**
+
+Với `pg-hnsw` và `ef_search=40` trên Cohere, em xác định đầu gối ở khoảng **8 client**. Từ 4 lên 8 client, QPS tăng từ 2.385,7 lên 3.106,1 (30,2%). Tăng tiếp lên 16 client chỉ nâng QPS lên 3.197,3 (2,9%), còn p99 tăng từ 5,48 lên 12,40 ms. PostgreSQL lúc đó sử dụng 3,90 lõi CPU, phù hợp với việc truy vấn chờ lâu hơn khi CPU gần bão hòa. [ramp.csv, dòng 4–6](../results/ramp.csv) · [Biểu đồ ramp](../results/ramp.png)
+
+**Kiểm định luật Little.** Em tính `L = QPS × mean_ms / 1000`. Ở 4 client, `2.385,7 × 1,68 / 1000 ≈ 4,01`. Ở 8 client, `3.106,1 × 2,57 / 1000 ≈ 7,98`. Hai kết quả khớp cột `littles_L` và gần với `conc`, phù hợp với phép đo closed loop, trong đó mỗi client đợi truy vấn hiện tại xong rồi mới gửi truy vấn tiếp theo. [ramp.csv, dòng 4–5](../results/ramp.csv)
+
+**Số replica cho 2.000 TPS.** Em lấy mức 8 client làm điểm vận hành vì đạt **3.106,1 QPS**, p99 **5,48 ms** và `errors=0`. Với một lượt tra vector cho mỗi giao dịch, số replica cần cho tải đọc là `ceil(2.000 / 3.106,1) = 1`. [ramp.csv, dòng 5](../results/ramp.csv)
 
 ## Phần B: index và đánh đổi
 
