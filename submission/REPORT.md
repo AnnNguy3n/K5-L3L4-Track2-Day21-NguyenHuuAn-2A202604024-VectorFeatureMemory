@@ -136,16 +136,26 @@ Em sẽ đặt Qdrant sau một API gateway. Gateway xác thực danh tính, l�
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+**Lượt em chọn.** Em nộp cấu hình `qd-int8` build mặc định (`opt=""`), `ef=64`, với mã `hv2A202604024`. Ở lượt đua chính thức đầu tiên, cấu hình đạt **5.956,2 QPS** ở 16 client trong 60 giây và vượt qua cả sáu điều kiện (`slo_met=True`). [leaderboard.csv, dòng 2](../results/leaderboard.csv) · [JSON lượt đua](../results/race-hv2A202604024-qd-int8-20261207-175224.json) · [race-attempts.csv, dòng 2](../results/race-attempts.csv)
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
+| Chỉ số | Kết quả | Ngưỡng SLO |
+|---|---:|---:|
+| Recall@10 trên tập sống sau lượt đua | 0,9537 | ≥ 0,90 |
+| p99 truy vấn | 5,51 ms | ≤ 25 ms |
+| `insert_lag_p99_s` | 0,090 s | ≤ 2 s |
+| Ghost hit | 0 | 0 |
+| Lỗi | 0 | 0 |
+| `write_ratio` | 0,996 | ≥ 0,95 |
 
-Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+`erasure_lag_p99_s` là **0,065 s**. Em ghi kịp **2.995/3.000** hồ sơ và xoá kịp toàn bộ **656** hồ sơ thuộc **239/240** khách. `write_ratio` lấy tỷ lệ thấp hơn trong hai tỷ lệ hoàn thành, nên ở lượt này giá trị đến từ tỷ lệ xoá theo khách. [leaderboard.csv, dòng 2](../results/leaderboard.csv) · [JSON lượt đua, mục `load`, `writes` và `checks`](../results/race-hv2A202604024-qd-int8-20261207-175224.json)
+
+**Vì sao em chọn cấu hình này**
+
+1. Ở Phần A, khi tăng `pg-hnsw` từ 8 lên 16 client, p99 tăng từ **5,48 lên 12,40 ms** trong khi QPS chỉ tăng khoảng **2,9%**, nên em dượt ở đúng 16 client để kiểm tra tác động của hàng đợi khi có ghi và xoá đồng thời. [ramp.csv, dòng 5–6](../results/ramp.csv)
+2. Ở sweep 8 client, `qd-int8 ef=64` đạt **5.917,6 QPS** với recall **0,9541**, còn `pg-hnsw ef_search=40` đạt **2.674,4 QPS** với recall **0,9553**, nên em ưu tiên dượt Qdrant vì nó xử lý được nhiều truy vấn hơn ở mức recall gần nhau. [sweep.csv, dòng 4 và 20](../results/sweep.csv)
+3. Em chọn `ef=64` để HNSW xét thêm ứng viên và tăng recall từ **0,9120 lên 0,9541** so với `ef=32`, chấp nhận giảm thông lượng từ **6.291,0 xuống 5.917,6 QPS** để có thêm khoảng đệm trên ngưỡng recall. [sweep.csv, dòng 19–20](../results/sweep.csv)
+4. Cùng cấu hình `pg-hnsw ef_search=80` ở Phần B cho kết quả từ **1.734,5 đến 1.990,0 QPS**, nên trước khi đua em kiểm tra lại dưới tải ghi và xoá, nơi `qd-int8 ef=64` đạt recall **0,9554** và p99 **5,97 ms** trong lượt dượt. [sweep.csv, dòng 5 và 8–10](../results/sweep.csv) · [JSON lượt dượt](../results/churn-qd-int8-20261207-174825.json)
+5. Phần C củng cố lựa chọn Qdrant cho luồng tra cứu theo chi nhánh vì tại chi nhánh khoảng 1%, quét theo payload trên **1.864** điểm trả đủ kết quả (`fill=1,000`) và ghi nhận **0** dòng sai chi nhánh. [branch.csv, dòng 15](../results/branch.csv)
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
